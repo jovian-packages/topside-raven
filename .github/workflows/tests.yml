@@ -2,82 +2,171 @@ name: tests
 
 on:
   push:
+    branches: ['**']
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   tests:
-    # The Windowless suite runs on Raven's host platform with the null renderer: Raven opens no
-    # OS window and needs no display or Vulkan loader.
-    runs-on: ${{ matrix.os }}
-
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-        php: ['8.4', '8.5']
-        ts: [nts, zts]
+        php: ['8.4', '8.5', '8.6']
 
-    name: PHP ${{ matrix.php }} ${{ matrix.ts == 'zts' && 'ZTS' || 'NTS' }} on ${{ matrix.os }}
-
+    name: PHP ${{ matrix.php }}
     steps:
+      # Keep the release check inside the three Ubuntu jobs.
+      - name: Check the development branch result
+        id: lookup
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEVELOPMENT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ -z "$DEVELOPMENT_BRANCH" || "$DEVELOPMENT_BRANCH" == main ]]; then
+            echo "No separate development branch. Running the matrix."
+            exit 0
+          fi
+
+          # Only the latest push run for this exact commit can satisfy main.
+          if url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs" \
+            -f branch="$DEVELOPMENT_BRANCH" -f head_sha="$GITHUB_SHA" -f event=push -f per_page=1 \
+            --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success") | .html_url // empty'); then
+            if [[ -n "$url" ]]; then
+              echo "reuse=true" >> "$GITHUB_OUTPUT"
+              echo "Reusing [successful tests]($url) for \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "No successful development run for $GITHUB_SHA. Running the matrix."
+            fi
+          else
+            echo "::warning::Could not verify the development run. Running the matrix."
+          fi
+
       - uses: actions/checkout@v5
+        if: steps.lookup.outputs.reuse != 'true'
+
+      # PIE 1.4.4 runs on PHP through 8.5. The extension still targets the selected PHP.
+      - name: Prepare a PHP 8.5 host for PIE
+        if: steps.lookup.outputs.reuse != 'true' && matrix.php == '8.6'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: curl, mbstring, zip
+          coverage: none
 
       - uses: shivammathur/setup-php@v2
+        if: steps.lookup.outputs.reuse != 'true'
         with:
           php-version: ${{ matrix.php }}
-          extensions: dom, curl, libxml, mbstring, zip
+          extensions: dom, curl, libxml, mbstring, posix, sockets, zip
           tools: composer
           coverage: none
         env:
-          phpts: ${{ matrix.ts == 'zts' && 'ts' || 'nts' }}
+          update: true
 
-      - name: Refuse a PHP of the wrong thread safety
+      - name: Check PHP and install build, display and media dependencies
+        if: steps.lookup.outputs.reuse != 'true'
         env:
-          PHP_ZTS: ${{ matrix.ts == 'zts' && '1' || '0' }}
+          PHP_SERIES: ${{ matrix.php }}
         run: |
-          php -r 'if ((int) PHP_ZTS !== (int) getenv("PHP_ZTS")) { fwrite(STDERR, "PHP ".PHP_VERSION." is ".(PHP_ZTS ? "ZTS" : "NTS").", the cell asked for the other".PHP_EOL); exit(1); }
-            echo "PHP ", PHP_VERSION, PHP_ZTS ? " ZTS" : " NTS", PHP_EOL;'
-
-      # Raven is vendored in ext-raven; on Linux it compiles against the X11 headers alone.
-      # GStreamer is for ext-gstreamer and the gstreamer video driver's cases (playbin, the
-      # MP4 demuxer and the H.264 and AAC decoders).
-      - name: Install the X11 headers and GStreamer (Linux)
-        if: runner.os == 'Linux'
-        run: |
+          php -r 'if (PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION !== getenv("PHP_SERIES")) {
+            fwrite(STDERR, "Unexpected PHP ".PHP_VERSION.PHP_EOL);
+            exit(1);
+          }'
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev pkg-config \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
-
-      - name: Install GStreamer (macOS)
-        if: runner.os == 'macOS'
-        run: brew install gstreamer pkgconf
-
-      - name: Build ext-raven and ext-gstreamer
-        run: |
-          # Linux's scan directory is root's; Homebrew's PHP 8.5 has its own compiled in but not created.
-          sudo=$([ "$RUNNER_OS" = Linux ] && echo sudo || true)
-          scan_dir="$(php -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')"
-          $sudo mkdir -p "$scan_dir"
-          for ext in raven gstreamer; do
-            git clone --depth 1 --branch 0.11.x "https://github.com/php-io-extensions/$ext.git" "../ext-$ext"
-            (cd "../ext-$ext" && phpize && ./configure "--enable-$ext" && make -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)")
-            echo "extension=$(cd "../ext-$ext" && pwd)/modules/$ext.so" | $sudo tee "$scan_dir/99-$ext.ini"
-            php --ri "$ext" | head -3
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libx11-dev cmake libjpeg-dev \
+            xvfb xauth dbus-daemon fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+          for plugin in playbin appsink qtdemux avdec_h264 avdec_aac wavparse; do
+            gst-inspect-1.0 "$plugin" > /dev/null
           done
 
-      - name: Checkout venusian/topside
-        run: git clone --depth 1 --branch 0.11.x https://github.com/VenusianPHP/topside.git ../topside
-
-      - name: Resolve venusian/topside from the checkout
+      - name: Install Raven with PIE
+        if: steps.lookup.outputs.reuse != 'true'
         run: |
-          composer config repositories.topside '{"type": "path", "url": "../topside", "options": {"symlink": false}}'
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/php/pie/releases/download/1.4.4/pie.phar -o pie.phar
+          echo "ab2810068b4b4b42aa35448463644ed0d1e74c99828746a0d05409f0433164c3  pie.phar" | sha256sum -c -
+          host=php
+          if [[ "$(php-config --vernum)" -ge 80600 ]]; then
+            host=php8.5
+            # ext-raven 0.11.2 still uses the alias removed from the PHP 8.6 headers.
+            export CPPFLAGS="-DXtOffsetOf=offsetof"
+          fi
+          # The 0.12.x branch includes the media API missing in the last stable PIE tag.
+          "$host" pie.phar install -n --skip-enable-extension \
+            --with-php-config="$(command -v php-config)" --with-phpize-path="$(command -v phpize)" \
+            php-io-extensions/raven:0.12.x-dev
+          module="$(php-config --extension-dir)/raven.so"
+          test -s "$module"
+          mkdir -p "$RUNNER_TEMP/raven-ini"
+          echo "extension=$module" > "$RUNNER_TEMP/raven-ini/99-raven.ini"
 
-      - name: Install Composer dependencies
-        run: composer update --prefer-stable --no-interaction --no-progress
+      - name: Build the libyuv revision required by ext-yuv
+        if: steps.lookup.outputs.reuse != 'true'
+        run: |
+          src="$RUNNER_TEMP/libyuv"
+          git init "$src"
+          git -C "$src" fetch --depth 1 https://chromium.googlesource.com/libyuv/libyuv f3dfcf65a7f2a966ebb06a21a3aca97cb795d45d
+          git -C "$src" checkout --detach FETCH_HEAD
+          cmake -S "$src" -B "$src/build" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/yuv" -DUNIT_TEST=OFF -DLIBYUV_DISABLE_JPEG=OFF
+          cmake --build "$src/build" -j"$(nproc)"
+          cmake --install "$src/build"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/yuv/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
-      - name: Execute the Windowless suite
-        run: php -d memory_limit=128M vendor/bin/pest --testsuite=Windowless
+      - name: Build POSI, epoll and YUV
+        if: steps.lookup.outputs.reuse != 'true'
+        run: |
+          for ext in posi epoll yuv; do
+            src="$RUNNER_TEMP/ext-$ext"
+            git clone --depth 1 --branch 0.12.x "https://github.com/php-io-extensions/$ext.git" "$src"
+            option="--enable-$ext"
+            if [[ "$ext" == yuv ]]; then option="--with-yuv=$RUNNER_TEMP/yuv"; fi
+            (cd "$src" && phpize && ./configure "$option" && make -j"$(nproc)")
+            test -s "$src/modules/$ext.so"
+            echo "extension=$src/modules/$ext.so" >> "$RUNNER_TEMP/raven-ini/99-raven.ini"
+          done
+          echo "PHP_INI_SCAN_DIR=${PHP_INI_SCAN_DIR:-}:$RUNNER_TEMP/raven-ini" >> "$GITHUB_ENV"
+
+      - name: Verify native dependencies before Composer
+        if: steps.lookup.outputs.reuse != 'true'
+        run: |
+          php -r 'foreach (["raven", "mbstring", "posix", "sockets", "posi", "epoll", "yuv"] as $ext) {
+            if (!extension_loaded($ext)) {
+              fwrite(STDERR, "Missing ext-$ext".PHP_EOL);
+              exit(1);
+            }
+            echo "ext-$ext ", phpversion($ext), PHP_EOL;
+          }
+          foreach (["Rwindow_capture", "Rmedia_player_create", "Rvideo_view_create", "posi_mem_alloc", "ARGBToABGR", "ARGBUnattenuate"] as $function) {
+            if (!function_exists($function)) {
+              fwrite(STDERR, "Missing native function $function".PHP_EOL);
+              exit(1);
+            }
+          }'
+
+      - name: Install Composer dependencies and check the platform
+        if: steps.lookup.outputs.reuse != 'true'
+        run: |
+          composer update --prefer-stable --no-interaction --no-progress --optimize-autoloader --strict-psr-autoloader
+          composer check-platform-reqs
+
+      - name: Run Raven on X11 with software Vulkan
+        if: steps.lookup.outputs.reuse != 'true'
+        run: |
+          # Native viewports need a display. Each file owns its Raven session.
+          for file in tests/Unit/*Test.php tests/Feature/*Test.php; do
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1200x24 -noreset" \
+              php -d memory_limit=128M vendor/bin/pest --ci "$file"
+          done

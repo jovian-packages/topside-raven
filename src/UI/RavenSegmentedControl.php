@@ -1,66 +1,50 @@
 <?php
 
-namespace Jovian\Toolkits\Raven\UI;
+namespace Jovian\UIToolkits\Raven\UI;
 
-use WeakReference;
 use Surface\Toolkits\UI\TKSegmentedControl;
-use Jovian\Toolkits\Raven\UI\Concerns\RavenNative;
 
-/**
- * A Raven tab view with empty pages: Raven has no segmented control.
- */
 class RavenSegmentedControl extends TKSegmentedControl
 {
-    use RavenNative {
-        releaseNative as private releaseWidget;
-    }
+    protected int $widget = 0;
 
-    /** @var list<int> each segment's empty page */
-    private array $pages = [];
+    /** @var list<int> */
+    protected array $buttons = [];
+
+    public function native(): int { return $this->widget; }
 
     protected function bootstrapNative(): void
     {
-        $this->adoptNative(Rwidget_create(R_WIDGET_TAB_VIEW));
-        $this->write(fn () => $this->applySegments($this->segments(), $this->selected()));
-
-        $self = WeakReference::create($this);
-        Rtab_view_set_changed_callback($this->control, static function (int $tabs, int $index) use ($self): void {
-            $self->get()?->chosen($index);
-        }, null);
+        $this->widget = Rwidget_create(R_WIDGET_HBOX);
+        $this->applySegments($this->segments);
+        $this->applySelected($this->selected);
     }
 
-    protected function applySegments(array $segments, int $selected): void
+    protected function applySegments(array $segments): void
     {
-        Rwidget_clear_children($this->control);
-        $this->pages = [];
-        foreach ($segments as $label) {
-            $page = Rwidget_create(R_WIDGET_VBOX);
-            Rtab_view_add_tab($this->control, $label, $page);
-            $this->pages[] = $page;
+        foreach ($this->buttons as $btn) {
+            Rwidget_remove_child($this->widget, $btn);
+            Rwidget_destroy($btn);
         }
+        $this->buttons = [];
 
-        if ($selected >= 0) {
-            $this->applySelected($selected);
+        foreach ($segments as $index => $label) {
+            $btn = Rwidget_create(R_WIDGET_BUTTON);
+            Rbutton_set_text($btn, $label);
+            Rbutton_set_clicked_callback($btn, function () use ($index): void { $this->changed($index); }, null);
+            Rwidget_add_child($this->widget, $btn);
+            $this->buttons[] = $btn;
         }
-    }
-
-    protected function applySegment(int $index, string $label): void
-    {
-        Rtab_view_set_tab_title($this->control, $this->pages[$index], $label);
     }
 
     protected function applySelected(int $index): void
     {
-        Rtab_view_set_active($this->control, $index);
-    }
-
-    /** The callback goes first: ext-raven would otherwise hold it until it next sweeps. */
-    protected function releaseNative(): void
-    {
-        if ($this->control !== 0 && Rwidget_is_valid($this->control) === R_TRUE) {
-            Rtab_view_set_changed_callback($this->control, null, null);
+        foreach ($this->buttons as $i => $btn) {
+            Rbutton_set_style($btn, $i === $index ? R_BUTTON_PRIMARY : R_BUTTON_DEFAULT);
         }
-
-        $this->releaseWidget();
     }
+
+    protected function applyVisible(bool $visible): void { Rwidget_set_visibility(RavenSlot::outer($this->widget), $visible ? R_VISIBLE : R_COLLAPSED); }
+    protected function applyEnabled(bool $enabled): void { Rwidget_set_enabled($this->widget, $enabled ? 1 : 0); }
+    protected function destroyNative(): void { if ($this->widget !== 0) { Rwidget_destroy(RavenSlot::outer($this->widget)); $this->widget = 0; } }
 }

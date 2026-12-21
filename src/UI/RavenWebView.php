@@ -1,125 +1,57 @@
 <?php
 
-namespace Jovian\Toolkits\Raven\UI;
+namespace Jovian\UIToolkits\Raven\UI;
 
-use WeakReference;
 use Surface\Toolkits\UI\TKWebView;
-use Jovian\Toolkits\Raven\UI\Concerns\RavenNative;
 
-/**
- * Raven's system web view (Rsystem_web_view_create), which hosts the system's own engine:
- * WKWebView on macOS. Where Raven has none (every platform but Apple's) supported() is
- * false and topside never calls a load hook.
- *
- * The view is its own native, with no border round it. Raven's event callback reports how a
- * load ended: R_SYSTEM_WEB_VIEW_LOADED is loaded() with the address shown, and
- * R_SYSTEM_WEB_VIEW_FAILED is failed() with Raven's own error text (Rsystem_web_view_get_error).
- * url(), title() and isLoading() read the view back; an empty address or title is null.
- */
 class RavenWebView extends TKWebView
 {
-    use RavenNative {
-        releaseNative as private releaseWidget;
-    }
+    protected int $handle = 0;
 
-    /** The address the last load asked for: Raven's own stays the page before until one shows. */
-    private ?string $asked = null;
+    public function native(): int { return $this->handle; }
 
-    /**
-     * The callback holds the primitive weakly: a strong capture would be a cycle through
-     * ext-raven's held callback that PHP's collector cannot see.
-     */
     protected function bootstrapNative(): void
     {
-        if (! $this->supported()) {
-            // Raven's view would be a placeholder that ends every load with an error: an empty
-            // box lays out like any primitive and shows nothing.
-            $this->adoptNative(Rwidget_create(R_WIDGET_VBOX), wrapped: false);
-
-            return;
-        }
-
-        $this->adoptNative(Rsystem_web_view_create(), wrapped: false);
-
-        $self = WeakReference::create($this);
-        Rsystem_web_view_set_event_callback($this->control, static function (int $view, int $event, mixed $data) use ($self): void {
-            $web = $self->get();
-            if (is_null($web) || $web->isRemoved()) {
-                return;
+        $this->handle = Rsystem_web_view_create();
+        Rsystem_web_view_set_event_callback($this->handle, function (int $widget, int $event): void {
+            if ($event === R_SYSTEM_WEB_VIEW_LOADED) {
+                $this->loaded(Rsystem_web_view_get_url($this->handle) ?? ($this->url ?? ''));
+            } elseif ($event === R_SYSTEM_WEB_VIEW_FAILED) {
+                $this->failed(Rsystem_web_view_get_error($this->handle) ?? 'The page could not be loaded.');
             }
-
-            match ($event) {
-                R_SYSTEM_WEB_VIEW_LOADED => $web->loaded($web->url()),
-                R_SYSTEM_WEB_VIEW_FAILED => $web->failed($web->asked ?? $web->url(), self::text(Rsystem_web_view_get_error($view))),
-                default => null,
-            };
         }, null);
-    }
 
-    /**
-     * The callback goes first: ext-raven would otherwise hold it until it next sweeps.
-     */
-    protected function releaseNative(): void
-    {
-        if ($this->control !== 0 && $this->supported() && Rwidget_is_valid($this->control) === R_TRUE) {
-            Rsystem_web_view_set_event_callback($this->control, null, null);
+        if (!is_null($this->url)) {
+            $this->applyUrl($this->url);
         }
-
-        $this->releaseWidget();
     }
 
-    public function supported(): bool
+    protected function applyUrl(string $url): void
     {
-        return Rsystem_web_view_is_supported() === R_TRUE;
+        Rsystem_web_view_load_url($this->handle, $url);
     }
 
-    public function url(): ?string
+    protected function applyHtml(string $html, ?string $baseUrl): void
     {
-        return $this->reading() ? self::text(Rsystem_web_view_get_url($this->control)) : null;
+        Rsystem_web_view_load_html($this->handle, $html, $baseUrl);
     }
 
-    public function title(): ?string
+    protected function applyVisible(bool $visible): void
     {
-        return $this->reading() ? self::text(Rsystem_web_view_get_title($this->control)) : null;
+        Rwidget_set_visibility(RavenSlot::outer($this->handle), $visible ? R_VISIBLE : R_COLLAPSED);
     }
 
-    public function isLoading(): bool
+    protected function applyEnabled(bool $enabled): void
     {
-        return $this->reading() && Rsystem_web_view_is_loading($this->control) === R_TRUE;
+        Rwidget_set_enabled($this->handle, $enabled ? 1 : 0);
     }
 
-    protected function applyLoad(string $url): void
+    protected function destroyNative(): void
     {
-        $this->asked = $url;
-        Rsystem_web_view_load_url($this->control, $url);
-    }
-
-    protected function applyLoadHtml(string $html, ?string $baseUrl): void
-    {
-        $this->asked = $baseUrl;
-        Rsystem_web_view_load_html($this->control, $html, $baseUrl);
-    }
-
-    protected function applyReload(): void
-    {
-        Rsystem_web_view_reload($this->control);
-    }
-
-    protected function applyStop(): void
-    {
-        Rsystem_web_view_stop($this->control);
-    }
-
-    /**
-     * Whether Raven's view is there to ask.
-     */
-    private function reading(): bool
-    {
-        return $this->control !== 0 && $this->supported() && Rwidget_is_valid($this->control) === R_TRUE;
-    }
-
-    private static function text(?string $text): ?string
-    {
-        return is_null($text) || $text === '' ? null : $text;
+        if ($this->handle !== 0) {
+            Rsystem_web_view_set_event_callback($this->handle, null, null);
+            Rwidget_destroy(RavenSlot::outer($this->handle));
+            $this->handle = 0;
+        }
     }
 }

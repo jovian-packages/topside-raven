@@ -1,117 +1,45 @@
 <?php
 
-namespace Jovian\Toolkits\Raven\UI;
+namespace Jovian\UIToolkits\Raven\UI;
 
-use Surface\Toolkits\ToolkitException;
+use Jovian\UIToolkits\Raven\UI\Concerns\HoldsChildren;
 use Surface\Toolkits\UI\TKFixed;
-use Surface\Toolkits\UI\TKPrimitive;
-use Surface\Contracts\Toolkits\UI\Placement;
-use Surface\Contracts\Toolkits\UI\TKPrimitive as ChildContract;
-use Jovian\Toolkits\Raven\UI\Concerns\RavenNative;
+use Surface\Contracts\Toolkits\UI\TKPrimitive as PrimitiveContract;
 
-/**
- * A Raven canvas in a border: each child at its frame's position (Rslot_set_position, from
- * the canvas's top-left) and sized to its frame (Rslot_set_size), or to its minimum size when
- * that is larger. A canvas asks its parent for no room of its own, so the border's minimum
- * size covers every child, or what minSize() asked when that is larger. A canvas reads no
- * slot padding, so a child's margin is kept here: its frame moves in by the left and top
- * margin, and the minimum size reaches past the right and bottom margin.
- */
 class RavenFixed extends TKFixed
 {
-    use RavenNative {
-        applyMinSize as private nativeMinSize;
+    use HoldsChildren;
+
+    protected int $widget = 0;
+
+    /** @var array<string, array{0: int, 1: int, 2: ?int, 3: ?int}> where each child was placed, by uuid */
+    private array $frames = [];
+
+    public function native(): int { return $this->widget; }
+
+    protected function bootstrapNative(): void { $this->widget = Rwidget_create(R_WIDGET_OVERLAY); }
+
+    protected function applyChildFrame(PrimitiveContract $child, int $x, int $y, ?int $width, ?int $height): void
+    {
+        $this->frames[$child->uuid()] = [$x, $y, $width, $height];
+        $this->placeChildAgain($child);
     }
 
-    protected function bootstrapNative(): void
+    /** Puts a child at its place: a slot in the top left corner, held off it by x and y. */
+    public function placeChildAgain(PrimitiveContract $child): void
     {
-        $this->adoptNative(Rwidget_create(R_WIDGET_CANVAS));
-    }
-
-    /**
-     * At the frame it was created at.
-     */
-    protected function attachNative(TKPrimitive $child): void
-    {
-        Rwidget_add_child($this->control, $child->native());
-        $this->frameChild($child);
-    }
-
-    /**
-     * Out of the canvas; the child destroys its native right after. The rest still covered.
-     */
-    protected function detachNative(TKPrimitive $child): void
-    {
-        $native = $child->native();
-        if (Rwidget_is_valid($this->control) === R_TRUE && Rwidget_is_valid($native) === R_TRUE && Rwidget_get_parent($native) === $this->control) {
-            Rwidget_remove_child($this->control, $native);
+        $slot = RavenSlot::of($child);
+        if ($slot !== 0 && isset($this->frames[$child->uuid()])) {
+            [$x, $y, $width, $height] = $this->frames[$child->uuid()];
+            Rslot_set_halign($slot, R_HALIGN_LEFT);
+            Rslot_set_valign($slot, R_VALIGN_TOP);
+            Rslot_set_padding($slot, (float) $x, (float) $y, 0.0, 0.0);
+            Rwidget_set_size($slot, (float) ($width ?? -1), (float) ($height ?? -1));
         }
-        $this->cover();
     }
 
-    protected function applyFrame(ChildContract $child, Placement $frame): void
-    {
-        $this->frameChild($child);
-    }
+    protected function applyVisible(bool $visible): void { Rwidget_set_visibility(RavenSlot::outer($this->widget), $visible ? R_VISIBLE : R_COLLAPSED); }
+    protected function applyEnabled(bool $enabled): void { Rwidget_set_enabled($this->widget, $enabled ? 1 : 0); }
 
-    /**
-     * A child's minimum size or margin may have changed. Its fill and alignment have no part
-     * here: a framed child is placed by its frame.
-     */
-    protected function childLayoutChanged(TKPrimitive $child): void
-    {
-        $this->frameChild($child);
-    }
-
-    /**
-     * Never reached: only a column or row lets a child move (TKPrimitive::moveTo refuses here).
-     *
-     * @throws ToolkitException
-     */
-    protected function reorderNative(TKPrimitive $child, int $index): void
-    {
-        throw new ToolkitException("'{$this->path()}' keeps no order: its children are placed by frame.");
-    }
-
-    /**
-     * Put $child's native at its frame now, moved in by its left and top margin, no smaller
-     * than its minimum size, and cover it.
-     */
-    private function frameChild(TKPrimitive $child): void
-    {
-        $frame = $this->frameOf($child);
-        [$width, $height] = $child->minimumSize();
-        $margin = $child->margin();
-
-        Rslot_set_position($child->native(), $frame->x + $margin->left, $frame->y + $margin->top);
-        Rslot_set_size($child->native(), max($width, $frame->width), max($height, $frame->height));
-        $this->cover();
-    }
-
-    /**
-     * The floor is what covers the children, or what was asked when that is larger.
-     */
-    protected function applyMinSize(int $width, int $height): void
-    {
-        $this->cover();
-    }
-
-    /**
-     * The border's minimum size: the far edge of every child and its margin, at least the
-     * asked minimum.
-     */
-    private function cover(): void
-    {
-        [$width, $height] = $this->minimumSize();
-
-        foreach ($this->children() as $child) {
-            $frame = $this->frameOf($child);
-            [$minWidth, $minHeight] = $child->minimumSize();
-            $margin = $child->margin();
-            $width = max($width, $frame->x + $margin->left + max($frame->width, $minWidth) + $margin->right);
-            $height = max($height, $frame->y + $margin->top + max($frame->height, $minHeight) + $margin->bottom);
-        }
-
-        $this->nativeMinSize($width, $height);
-    }
+    protected function destroyNative(): void { if ($this->widget !== 0) { Rwidget_destroy(RavenSlot::outer($this->widget)); $this->widget = 0; } }
 }

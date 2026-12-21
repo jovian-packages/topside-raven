@@ -1,46 +1,52 @@
 <?php
 
-namespace Jovian\Toolkits\Raven\UI;
+namespace Jovian\UIToolkits\Raven\UI;
 
-use WeakReference;
 use DateTimeImmutable;
 use Surface\Toolkits\UI\TKDatepicker;
-use Jovian\Toolkits\Raven\UI\Concerns\RavenNative;
 
-/**
- * Raven's date picker in a border: a field that opens a calendar.
- */
 class RavenDatepicker extends TKDatepicker
 {
-    use RavenNative {
-        releaseNative as private releaseWidget;
-    }
+    protected int $handle = 0;
+
+    public function native(): int { return $this->handle; }
 
     protected function bootstrapNative(): void
     {
-        $picker = Rwidget_create(R_WIDGET_DATE_PICKER);
-        Rdate_picker_set_range($picker, self::FIRST_YEAR, 1, 1, self::LAST_YEAR, 12, 31);
-        $this->adoptNative($picker);
-        $this->applyDate($this->date());
-
-        $self = WeakReference::create($this);
-        Rdate_picker_set_changed_callback($picker, static function (int $picker, int $year, int $month, int $day) use ($self): void {
-            $self->get()?->picked($year, $month, $day);
+        $this->handle = Rwidget_create(R_WIDGET_DATE_PICKER);
+        Rdate_picker_set_changed_callback($this->handle, function (): void {
+            $y = 0;
+            $m = 0;
+            $d = 0;
+            Rdate_picker_get_date($this->handle, $y, $m, $d);
+            if ($y > 0 && $m > 0 && $d > 0) {
+                $this->changed(new DateTimeImmutable(sprintf('%04d-%02d-%02d', $y, $m, $d)));
+            }
         }, null);
+        $this->applyDate($this->date);
     }
 
-    protected function applyDate(?DateTimeImmutable $date): void
+    protected function applyDate(DateTimeImmutable $date): void
     {
-        $day = $this->shownDay();
-        Rdate_picker_set_date($this->control, (int) $day->format('Y'), (int) $day->format('n'), (int) $day->format('j'));
+        Rdate_picker_set_date($this->handle, (int) $date->format('Y'), (int) $date->format('m'), (int) $date->format('d'));
     }
 
-    protected function releaseNative(): void
+    protected function applyVisible(bool $visible): void
     {
-        if ($this->control !== 0 && Rwidget_is_valid($this->control) === R_TRUE) {
-            Rdate_picker_set_changed_callback($this->control, null, null);
+        Rwidget_set_visibility(RavenSlot::outer($this->handle), $visible ? R_VISIBLE : R_COLLAPSED);
+    }
+
+    protected function applyEnabled(bool $enabled): void
+    {
+        Rwidget_set_enabled($this->handle, $enabled ? 1 : 0);
+    }
+
+    protected function destroyNative(): void
+    {
+        if ($this->handle !== 0) {
+            Rdate_picker_set_changed_callback($this->handle, null, null);
+            Rwidget_destroy(RavenSlot::outer($this->handle));
+            $this->handle = 0;
         }
-
-        $this->releaseWidget();
     }
 }

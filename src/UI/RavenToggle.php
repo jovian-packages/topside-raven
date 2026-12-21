@@ -1,48 +1,25 @@
 <?php
 
-namespace Jovian\Toolkits\Raven\UI;
+namespace Jovian\UIToolkits\Raven\UI;
 
-use WeakReference;
 use Surface\Toolkits\UI\TKToggle;
-use Jovian\Toolkits\Raven\UI\Concerns\RavenNative;
 
-/**
- * A Raven check box drawn as a switch (R_CHECKBOX_SWITCH), with no text, inside a border.
- * Its changed callback tells topside the new state; a change made from code reaches topside
- * as the state it already holds.
- */
 class RavenToggle extends TKToggle
 {
-    use RavenNative {
-        releaseNative as private releaseWidget;
-    }
+    protected int $widget = 0;
 
-    /**
-     * The callback holds the primitive weakly, as RavenCheckbox's does.
-     */
+    public function native(): int { return $this->widget; }
+
     protected function bootstrapNative(): void
     {
-        $this->adoptNative(Rcheckbox_create(''));
-        Rcheckbox_set_style($this->control, R_CHECKBOX_SWITCH);
-        Rcheckbox_set_checked($this->control, $this->isOn() ? R_TRUE : R_FALSE);
-
-        $self = WeakReference::create($this);
-        Rcheckbox_set_changed_callback($this->control, static function (int $switch, int $checked) use ($self): void {
-            $self->get()?->toggled($checked === R_TRUE);
-        }, null);
+        $this->widget = Rwidget_create(R_WIDGET_CHECKBOX);
+        Rcheckbox_set_style($this->widget, R_CHECKBOX_SWITCH);
+        $this->applyOn($this->on);
+        Rcheckbox_set_changed_callback($this->widget, function (int $widget, int $checked): void { $this->toggled($checked !== 0); }, null);
     }
 
-    protected function releaseNative(): void
-    {
-        if ($this->control !== 0 && Rwidget_is_valid($this->control) === R_TRUE) {
-            Rcheckbox_set_changed_callback($this->control, null, null);
-        }
-
-        $this->releaseWidget();
-    }
-
-    protected function applyOn(bool $on): void
-    {
-        Rcheckbox_set_checked($this->control, $on ? R_TRUE : R_FALSE);
-    }
+    protected function applyOn(bool $on): void { Rcheckbox_set_checked($this->widget, $on ? 1 : 0); }
+    protected function applyVisible(bool $visible): void { Rwidget_set_visibility(RavenSlot::outer($this->widget), $visible ? R_VISIBLE : R_COLLAPSED); }
+    protected function applyEnabled(bool $enabled): void { Rwidget_set_enabled($this->widget, $enabled ? 1 : 0); }
+    protected function destroyNative(): void { if ($this->widget !== 0) { Rwidget_destroy(RavenSlot::outer($this->widget)); $this->widget = 0; } }
 }

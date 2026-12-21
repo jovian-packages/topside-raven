@@ -1,46 +1,73 @@
-# Venusian Raven
+# jovian/topside-raven
 
-[![Tests](https://github.com/jovian-packages/venusian-raven/actions/workflows/tests.yml/badge.svg)](https://github.com/jovian-packages/venusian-raven/actions/workflows/tests.yml)
-[![Latest Version on Packagist](https://img.shields.io/packagist/v/jovian/venusian-raven.svg)](https://packagist.org/packages/jovian/venusian-raven)
-[![Total Downloads](https://img.shields.io/packagist/dt/jovian/venusian-raven.svg)](https://packagist.org/packages/jovian/venusian-raven)
-[![License](https://img.shields.io/packagist/l/jovian/venusian-raven.svg)](LICENSE)
+Build windows, menus and controls in [Venusian Topside](https://github.com/VenusianPHP/topside) with Raven. A window can host widgets or stage a drawing surface. A canvas embeds a surface alongside other controls.
 
-## About Venusian Raven
+## Requirements
 
-> **Note:** This repository contains the Raven toolkit driver for the Venusian framework. If you want to build an application using Venusian, visit the main [Venusian skeleton repository](https://github.com/VenusianPHP/venusian).
+- Linux or macOS with PHP `~8.4.27 || ^8.5.12`, including PHP 8.6, and `ext-mbstring`.
+- [ext-raven](https://github.com/php-io-extensions/raven) `^0.11.2 || ^0.12.0`. The extension includes libraven. The 0.11.1 release lacks the media bindings.
+- A graphical session for native windows. Linux needs X11 headers for the build and a Vulkan implementation for rendering. Raven uses GStreamer for Linux media playback and AVFoundation on macOS.
 
-Venusian Raven is the Raven toolkit driver for Venusian Topside: it starts Raven, opens its windows, builds their menu bars and turns Topside's views into Raven widgets through [ext-raven](https://github.com/php-io-extensions/raven), all in the Laravel-like syntax you already know.
+## Install
 
-Raven is a retained-mode GUI toolkit in C with its own Vulkan renderer and native Cocoa, X11 and Wayland windows. Want an app that looks the same everywhere and draws every pixel itself? Write your view once with Topside and Venusian Raven gives you buttons, text inputs and areas, tables, lists and trees, split and tab views, dialogs, the clipboard, and a menu bar with shortcuts and enabled states, themed Dark, Light, Glass or High Contrast, or from your own theme file.
+Install Raven with [PIE](https://github.com/php/pie). The extension's `0.12.x-dev` branch currently reports version 0.11.2. With PHP 8.4 or 8.5 on PATH, run
 
-Linux and macOS. Raven loads the Vulkan loader itself (MoltenVK on macOS).
+```bash
+pie install php-io-extensions/raven:0.12.x-dev
+php --ri raven
+```
 
-Need video? A video view plays a file or an https URL through the player you pick in config. On macOS the default plays it in Raven's system web view; on Linux, where Raven has no web view, the default is a GStreamer player (with ext-gstreamer and `jovian/venusian-gstreamer`) whose frames Raven draws like any widget, under a play, position, time and sound bar.
+For PHP 8.6, PIE 1.4.4 needs a compatible host interpreter. With PHP 8.6's build tools on PATH, use PHP 8.5 to run the PIE PHAR. The flag below maps the older Zend offset macro used by Raven to its standard C equivalent.
 
-Prefer a native toolkit? Reach for `jovian/venusian-qt`, `jovian/venusian-gtk` or `jovian/venusian-appkit` and keep the same views.
+```bash
+CPPFLAGS=-DXtOffsetOf=offsetof php8.5 /path/to/pie.phar install \
+  --with-php-config="$(command -v php-config)" --with-phpize-path="$(command -v phpize)" \
+  php-io-extensions/raven:0.12.x-dev
+php --ri raven
+```
 
-> **Built with AI assistance.** This package was developed LLM-assisted — not vibe-coded. Generated code was deliberately prompted and reviewed by a professional software engineer. See [AI-assisted development](#ai-assisted-development).
+Once the Composer release is available, add it to your Topside project.
 
-## Learning Venusian Raven
+```bash
+composer require jovian/topside-raven:^0.12.0
+```
 
-Venusian has documentation and guides on the [Venusian website](https://venusian.projectsaturnstudios.com/docs).
+## Configure
 
-## AI-assisted development
+Venusian discovers [RavenServiceProvider](src/Providers/RavenServiceProvider.php) through Composer. Select Raven for the services your application uses.
 
-This codebase was built with LLM assistance under human direction. Prompts, reviews, and architectural decisions were owned by a professional software engineer — the model accelerates drafting and exploration; it does not replace judgment on APIs, dependency direction, or what ships.
+```dotenv
+DEFAULT_WINDOWING_ENGINE=raven
+UI_TOOLKITS_DEFAULT_LIBRARY=raven
+RAVEN_BACKEND=default
+```
 
-## Contributing
+The provider registers the window and toolkit bridges and the `raven` input driver. The application shell starts the session and adds resources to the event loop. Keep that work in the shell.
 
-Thank you for considering contributing to Venusian Raven! The contribution guide can be found in the [Venusian documentation](https://venusian.projectsaturnstudios.com/docs/contributions).
+## Use
 
-## Code of Conduct
+Inside a running shell with the Raven window bridge online, open a widget window and add a label. Here `$app` is the application container.
 
-In order to ensure that the Venusian community is welcoming to all, please review and abide by the [Code of Conduct](https://venusian.projectsaturnstudios.com/docs/contributions#code-of-conduct).
+```php
+use Surface\Contracts\Windowing\WindowOptions;
 
-## Security Vulnerabilities
+$window = $app['window-bridge:raven']->window('main');
+if (!$window->open(new WindowOptions(title: 'Raven', width: 480, height: 240))) {
+    throw new RuntimeException('Could not open the Raven window.');
+}
 
-Please review [our security policy](https://github.com/jovian-packages/venusian-raven/security/policy) on how to report security vulnerabilities.
+$kit = $app['toolkit-bridge:raven']->kit($window);
+$kit->column('root', spacing: 6, padding: 8)->label('greeting', 'Hello Raven');
+```
 
-## License
+Keep the window open while the shell handles events. Close it with `$window->close()` before taking the bridge offline.
 
-Venusian Raven is open-sourced software licensed under the [MIT license](LICENSE).
+- **Drawing.** For a dedicated drawing window, queue a surface before calling `stage()`. Shader surfaces need a native viewport. Pixel surfaces use tightly packed `ABGR8888_STRAIGHT` rows. Configure a Topside pixel converter when your painter outputs another format.
+- **Input.** The driver handles keys, text and pointer events from Raven windows. It declines system-wide input monitoring.
+- **Event loop.** Raven polls by default. A loop descriptor and ZTS PHP with `ext-parallel` allow a wake thread to interrupt Raven's wait.
+
+## Testing
+
+The [test runbook](.okf/runbooks/testing.md) covers POSI, YUV, loop descriptors, native viewports and media playback. [CI](.github/workflows/tests.yml) runs the unit and feature files on Ubuntu 24.04 with PHP 8.4, 8.5 and 8.6 under Xvfb.
+
+See [SECURITY.md](SECURITY.md) for private reporting and [LICENSE](LICENSE) for the MIT license.
