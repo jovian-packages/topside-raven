@@ -38,4 +38,6 @@ Run one file per process. Raven owns process-wide state. On macOS obtain Angel's
 
 # CI
 
+PIE builds Raven in a fresh directory under `RUNNER_TEMP`. The job points a temporary INI file at the built module, checks it with `php --ri raven` and exports the scan path for Composer and Pest. Keep `pie build` here. A system-wide `pie install` can prompt for sudo after a successful build, which fails on a non-interactive runner.
+
 [tests.yml](../../.github/workflows/tests.yml) runs all Unit and Feature files separately on Xvfb with PHP 8.4, 8.5 and 8.6. Each job checks the exact default-branch push result when main receives a push. Only verified success permits reuse. Tags skip tests. Pull requests and manual dispatches get fresh runs.

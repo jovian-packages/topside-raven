@@ -91,7 +91,7 @@ jobs:
             gst-inspect-1.0 "$plugin" > /dev/null
           done
 
-      - name: Install Raven with PIE
+      - name: Build Raven with PIE and load it for this job
         if: steps.lookup.outputs.reuse != 'true'
         run: |
           cd "$RUNNER_TEMP"
@@ -104,13 +104,20 @@ jobs:
             export CPPFLAGS="-DXtOffsetOf=offsetof"
           fi
           # The 0.12.x branch includes the media API missing in the last stable PIE tag.
-          "$host" pie.phar install -n --skip-enable-extension \
+          # A global install would require interactive sudo. Keep the module in the runner workspace.
+          export PIE_WORKING_DIRECTORY="$RUNNER_TEMP/pie-build"
+          "$host" pie.phar build -n \
             --with-php-config="$(command -v php-config)" --with-phpize-path="$(command -v phpize)" \
             php-io-extensions/raven:0.12.x-dev
-          module="$(php-config --extension-dir)/raven.so"
+          modules=("$PIE_WORKING_DIRECTORY"/*/vendor/php-io-extensions/raven/modules/raven.so)
+          test "${#modules[@]}" -eq 1
+          module="${modules[0]}"
           test -s "$module"
           mkdir -p "$RUNNER_TEMP/raven-ini"
           echo "extension=$module" > "$RUNNER_TEMP/raven-ini/99-raven.ini"
+          export PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-}:$RUNNER_TEMP/raven-ini"
+          php --ri raven
+          echo "PHP_INI_SCAN_DIR=$PHP_INI_SCAN_DIR" >> "$GITHUB_ENV"
 
       - name: Build the libyuv revision required by ext-yuv
         if: steps.lookup.outputs.reuse != 'true'
@@ -137,7 +144,6 @@ jobs:
             test -s "$src/modules/$ext.so"
             echo "extension=$src/modules/$ext.so" >> "$RUNNER_TEMP/raven-ini/99-raven.ini"
           done
-          echo "PHP_INI_SCAN_DIR=${PHP_INI_SCAN_DIR:-}:$RUNNER_TEMP/raven-ini" >> "$GITHUB_ENV"
 
       - name: Verify native dependencies before Composer
         if: steps.lookup.outputs.reuse != 'true'
