@@ -5,31 +5,31 @@ Build windows, menus and controls in [Venusian Topside](https://github.com/Venus
 ## Requirements
 
 - Linux or macOS with PHP `~8.4.27 || ^8.5.12`, including PHP 8.6, and `ext-mbstring`.
-- [ext-raven](https://github.com/php-io-extensions/raven) `^0.11.2 || ^0.12.0`. The extension includes libraven. The 0.11.1 release lacks the media bindings.
+- [ext-raven](https://github.com/php-io-extensions/raven) `^0.12.0`. The extension includes libraven.
 - A graphical session for native windows. Linux needs X11 headers for the build and a Vulkan implementation for rendering. Raven uses GStreamer for Linux media playback and AVFoundation on macOS.
 
 ## Install
 
-Install Raven with [PIE](https://github.com/php/pie). The extension's `0.12.x-dev` branch currently reports version 0.11.2. With PHP 8.4 or 8.5 on PATH, run
+Install Raven with [PIE](https://github.com/php/pie). With PHP 8.4 or 8.5 on PATH, run
 
 ```bash
-pie install php-io-extensions/raven:0.12.x-dev
+pie install php-io-extensions/raven:^0.12.0
 php --ri raven
 ```
 
-For PHP 8.6, PIE 1.4.4 needs a compatible host interpreter. With PHP 8.6's build tools on PATH, use PHP 8.5 to run the PIE PHAR. The flag below maps the older Zend offset macro used by Raven to its standard C equivalent.
+For PHP 8.6, PIE 1.4.4 needs a compatible host interpreter. With PHP 8.6's build tools on PATH, use PHP 8.5 to run the PIE PHAR.
 
 ```bash
-CPPFLAGS=-DXtOffsetOf=offsetof php8.5 /path/to/pie.phar install \
+php8.5 /path/to/pie.phar install \
   --with-php-config="$(command -v php-config)" --with-phpize-path="$(command -v phpize)" \
-  php-io-extensions/raven:0.12.x-dev
+  php-io-extensions/raven:^0.12.0
 php --ri raven
 ```
 
 Once the Composer release is available, add it to your Topside project.
 
 ```bash
-composer require jovian/topside-raven:^0.12.0
+composer require jovian/topside-raven:^0.12.1
 ```
 
 ## Configure

@@ -1,5 +1,9 @@
 # jovian/topside-raven Update Log
 
+## 2026-12-22
+
+* **0.12.1** requires `ext-raven` `^0.12.0` alone; the 0.12.0 release still accepted 0.11.2. Raven 0.12.0 builds on PHP 8.6 as it is, so the offset macro flag is gone from the README and CI. CI checks that the built extension reports 0.12.
+
 ## 2026-12-21
 
 * **0.12.0** uses published Surface and Voyager 0.12 components and Pest 5. PIE's Raven 0.12.x branch provides ext-raven 0.11.2. The PHP 8.6 build uses the standard C offset macro and a PHP 8.5 PIE host.

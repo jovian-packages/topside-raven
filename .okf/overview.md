@@ -25,7 +25,7 @@ sources:
 
 | Field | Value |
 |---|---|
-| Composer | `jovian/topside-raven` **0.12.0**, alias `dev-main` → `0.12.x-dev` |
+| Composer | `jovian/topside-raven` **0.12.1**, alias `dev-main` → `0.12.x-dev` |
 | PHP | `~8.4.27\|\|^8.5.12` |
 | Namespace | `Jovian\UIToolkits\Raven\` → `src/` |
 | Provider | `Providers\RavenServiceProvider` (`extra.venusian.providers`) |
@@ -39,7 +39,7 @@ Split components only.[^composer]
 |---|---|
 | `ext-mbstring` | Convert text input with `mb_chr()` |
 | `venusian-surface/input` ^0.12.0 | Register the window input driver |
-| `ext-raven` ^0.11.2 or ^0.12.0 | the Raven bindings every call in `RavenWindowingAPI` goes to; 0.11.2 is the first with `Rmedia_player_*` and `Rvideo_view_*` |
+| `ext-raven` ^0.12.0 | the Raven bindings every call in `RavenWindowingAPI` goes to, `Rmedia_player_*` and `Rvideo_view_*` among them |
 | `venusian-surface/contracts` ^0.12.0 | a `venusian/topside` component: the windowing and drawing contracts, value objects and states |
 | `venusian-surface/drawing` ^0.12.0 | a `venusian/topside` component: `PixelSurface`, `ShaderSurface` |
 | `venusian-surface/toolkits` ^0.12.0 | a `venusian/topside` component: `ToolkitAPI`, `ToolkitLibraryConnectionBridge`, `Kit`, `ToolkitMailbox` |
@@ -47,7 +47,7 @@ Split components only.[^composer]
 | `venusian-voyager/contracts` ^0.12.0 | a `venusian/framework` component: `FrameworkCore`, `LoopResource` |
 | `venusian-voyager/nuts-and-bolts` ^0.12.0 | a `venusian/framework` component: `ServiceProvider`, `device_os_family()` |
 
-PIE builds libraven into the extension. The 0.12.x branch currently reports 0.11.2. Tests register a small ext-yuv converter for the single texture format Raven accepts.
+PIE builds libraven into the extension. Tests register a small ext-yuv converter for the single texture format Raven accepts.
 
 # Classes
 

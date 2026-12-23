@@ -100,10 +100,7 @@ jobs:
           host=php
           if [[ "$(php-config --vernum)" -ge 80600 ]]; then
             host=php8.5
-            # ext-raven 0.11.2 still uses the alias removed from the PHP 8.6 headers.
-            export CPPFLAGS="-DXtOffsetOf=offsetof"
           fi
-          # The 0.12.x branch includes the media API missing in the last stable PIE tag.
           # A global install would require interactive sudo. Keep the module in the runner workspace.
           export PIE_WORKING_DIRECTORY="$RUNNER_TEMP/pie-build"
           "$host" pie.phar build -n \
@@ -117,6 +114,7 @@ jobs:
           echo "extension=$module" > "$RUNNER_TEMP/raven-ini/99-raven.ini"
           export PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-}:$RUNNER_TEMP/raven-ini"
           php --ri raven
+          php -r 'exit(version_compare(phpversion("raven"), "0.12.0", ">=") ? 0 : 1);'
           echo "PHP_INI_SCAN_DIR=$PHP_INI_SCAN_DIR" >> "$GITHUB_ENV"
 
       - name: Build the libyuv revision required by ext-yuv
@@ -148,6 +146,7 @@ jobs:
       - name: Verify native dependencies before Composer
         if: steps.lookup.outputs.reuse != 'true'
         run: |
+          # shellcheck disable=SC2016
           php -r 'foreach (["raven", "mbstring", "posix", "sockets", "posi", "epoll", "yuv"] as $ext) {
             if (!extension_loaded($ext)) {
               fwrite(STDERR, "Missing ext-$ext".PHP_EOL);

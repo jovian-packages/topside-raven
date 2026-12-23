@@ -9,7 +9,7 @@ generated: { by: codex, at: 2026-12-21T21:22:42+00:00 }
 
 # Prerequisites
 
-Use the [PIE instructions](../../README.md#install) for the target PHP. Check `php --ri raven` before Composer. The bindings need the media functions introduced in 0.11.2. Linux playback uses system GStreamer and its codecs through Raven itself.
+Use the [PIE instructions](../../README.md#install) for the target PHP. Check `php --ri raven` before Composer. It must report 0.12.0 or later. Linux playback uses system GStreamer and its codecs through Raven itself.
 
 Load mbstring, POSI and YUV. Use epoll on Linux or kqueue on macOS for a real loop descriptor. Verify the modules in the same CLI that runs Pest. Thread-only cases need ZTS and parallel.
 

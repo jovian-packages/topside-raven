@@ -1,7 +1,7 @@
 {
     "name": "jovian/topside-raven",
     "description": "Raven UI Toolkit integration for Venusian Topside (A VenusianPHP Framework)",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "type": "library",
     "keywords": [
         "framework",
@@ -24,7 +24,7 @@
     ],
     "require": {
         "php": "~8.4.27||^8.5.12",
-        "ext-raven": "^0.11.2 || ^0.12.0",
+        "ext-raven": "^0.12.0",
         "ext-mbstring": "*",
         "venusian-surface/contracts": "^0.12.0",
         "venusian-surface/drawing": "^0.12.0",
